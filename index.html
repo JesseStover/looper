@@ -28,6 +28,9 @@
   .readout { flex:1.4; display:flex; flex-direction:column; align-items:center; justify-content:center; background:var(--panel); border-radius:1.2vh; padding:.6vh .8vw; font-variant-numeric:tabular-nums; min-width:0; }
   .readout b { font-size:3.4vh; white-space:nowrap; }
   .readout small { opacity:.6; font-size:2vh; }
+  .kbrow { gap:.6vw; margin-bottom:.9vh; }
+  .kbrow button { padding:1vh .3vw; font-size:3vh; }
+  #dbg { position:fixed; right:1vw; bottom:.6vh; font-size:1.6vh; opacity:.35; }
   .hidden { display:none !important; }
 </style>
 </head>
@@ -38,8 +41,10 @@
     <div class="row">
       <input type="text" id="q" placeholder="Search YouTube (or paste a video link)" autocomplete="off" autocapitalize="off" spellcheck="false">
       <button id="go" style="flex:0 0 14vw">Search</button>
+      <button id="kbToggle" style="flex:0 0 14vw">Keyboard</button>
     </div>
     <div id="msg"></div>
+    <div id="kb" class="hidden"></div>
     <div id="resultsBox" class="hidden"><h2>Results</h2><div id="results"></div></div>
     <div id="recentBox"><h2>Recent</h2><div id="recent"></div></div>
   </div>
@@ -77,6 +82,7 @@
     <div id="loops"></div>
     <div id="status" style="text-align:center;opacity:.7;min-height:3vh"></div>
   </div>
+  <div id="dbg"></div>
 
 </div>
 
@@ -320,10 +326,49 @@
     }
   }, 15);
 
+  // ---------- on-page keyboard (so the TV remote can type without the TV's own keyboard) ----------
+  var KB_ROWS = ['1234567890', 'qwertyuiop', "asdfghjkl'", 'zxcvbnm,.-'];
+  function typeChar(ch) { $('q').value += ch; msg(''); }
+  function eraseChar() { var q = $('q'); q.value = q.value.slice(0, -1); }
+  function kbButton(label, fn, flex) {
+    var b = document.createElement('button');
+    b.textContent = label;
+    if (flex) b.style.flex = flex;
+    b.onclick = fn;
+    return b;
+  }
+  function buildKb() {
+    var box = $('kb');
+    for (var i = 0; i < KB_ROWS.length; i++) {
+      var r = document.createElement('div');
+      r.className = 'row kbrow';
+      for (var j = 0; j < KB_ROWS[i].length; j++) {
+        (function (ch) { r.appendChild(kbButton(ch, function () { typeChar(ch); })); })(KB_ROWS[i].charAt(j));
+      }
+      box.appendChild(r);
+    }
+    var last = document.createElement('div');
+    last.className = 'row kbrow';
+    last.appendChild(kbButton('Space', function () { typeChar(' '); }, '3'));
+    last.appendChild(kbButton('Delete', eraseChar, '2'));
+    last.appendChild(kbButton('Clear', function () { $('q').value = ''; }, '2'));
+    last.appendChild(kbButton('Search', doSearch, '3'));
+    box.appendChild(last);
+  }
+  function setKb(open, focusKey) {
+    $('kb').className = open ? '' : 'hidden';
+    $('kbToggle').textContent = open ? 'Hide keys' : 'Keyboard';
+    if (open && focusKey) {
+      var k = $('kb').children[1] && $('kb').children[1].firstChild;   // the "q" key
+      if (k) k.focus();
+    }
+  }
+  function kbIsOpen() { return $('kb').className !== 'hidden'; }
+
   // ---------- search ----------
   function doSearch() {
     var q = $('q').value.trim();
-    if (!q) return;
+    if (!q) { setKb(true, true); msg('Pick letters with the arrows and OK, then choose Search.'); return; }
     var id = extractId(q, !API_KEY);
     if (id) { openVideo(id, id); return; }
     if (!API_KEY) { msg('Search is off: add an API key at the top of the page file. You can still paste a video link.'); return; }
@@ -336,6 +381,7 @@
         return { id: it.id.videoId, title: decode(it.snippet.title) };
       });
       msg(results.length ? '' : 'No results.');
+      if (results.length) setKb(false);
       renderResults();
       var first = document.querySelector('#results button');
       if (first) first.focus();
@@ -344,6 +390,7 @@
 
   // ---------- wiring ----------
   $('go').onclick = doSearch;
+  $('kbToggle').onclick = function () { setKb(!kbIsOpen(), true); };
   $('q').addEventListener('keydown', function (e) { if (e.key === 'Enter') doSearch(); });
   $('back').onclick = goHome;
   $('playpause').onclick = function () {
@@ -390,8 +437,14 @@
   document.addEventListener('keydown', function (e) {
     var k = e.key, c = e.keyCode, el = document.activeElement;
     var inInput = el && el.tagName === 'INPUT';
+    $('dbg').textContent = 'key ' + c;   // faint readout of the last button, for troubleshooting
     if (st.view === 'play' && (c === 461 || k === 'Escape' || (k === 'Backspace' && !inInput))) {
       e.preventDefault(); goHome(); return;
+    }
+    // On the search screen, a real keyboard types into the search box wherever the highlight is.
+    if (st.view === 'home' && !inInput && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (k && k.length === 1 && k !== ' ') { typeChar(k.toLowerCase()); e.preventDefault(); return; }
+      if (k === 'Backspace') { eraseChar(); e.preventDefault(); return; }
     }
     // Some TV remotes only report a key number, so accept those too.
     if (c === 37) k = 'ArrowLeft'; else if (c === 38) k = 'ArrowUp';
@@ -429,12 +482,15 @@
 
   // ---------- start ----------
   loadLib();
+  buildKb();
   show('home');
   renderRecent();
   render();
   var h = extractId(location.hash.replace(/^#/, ''), true);
   if (h) { pending = { id: h, title: h }; }
-  (document.querySelector('#recent button') || $('q')).focus();
+  var firstRecent = document.querySelector('#recent button');
+  if (firstRecent) firstRecent.focus();
+  else { setKb(true, true); msg('Pick letters with the arrows and OK, then choose Search.'); }
 })();
 </script>
 </body>
