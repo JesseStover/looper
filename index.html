@@ -393,14 +393,24 @@
     if (st.view === 'play' && (c === 461 || k === 'Escape' || (k === 'Backspace' && !inInput))) {
       e.preventDefault(); goHome(); return;
     }
+    // Some TV remotes only report a key number, so accept those too.
+    if (c === 37) k = 'ArrowLeft'; else if (c === 38) k = 'ArrowUp';
+    else if (c === 39) k = 'ArrowRight'; else if (c === 40) k = 'ArrowDown';
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].indexOf(k) < 0) return;
-    if (inInput && (k === 'ArrowLeft' || k === 'ArrowRight')) return;
+    if (inInput && (k === 'ArrowLeft' || k === 'ArrowRight')) {
+      // Inside the search box, left/right move through the text; only at the
+      // very start or end do they move on to the next button.
+      var pos = null, len = el.value.length;
+      try { pos = el.selectionStart; } catch (e2) {}
+      var atEdge = (pos == null) || (k === 'ArrowRight' ? pos >= len : pos <= 0);
+      if (!atEdge) return;
+    }
     var rows = visibleRows(), ri = -1, row = null;
     for (var i = 0; i < rows.length; i++) if (rows[i].contains(el)) { ri = i; row = rows[i]; break; }
     if (ri < 0) { var f = rows.length ? focusables(rows[0])[0] : null; if (f) { focusEl(f); e.preventDefault(); } return; }
-    var items = focusables(row), idx = items.indexOf(el);
-    if (k === 'ArrowLeft' && idx > 0) focusEl(items[idx - 1]);
-    else if (k === 'ArrowRight' && idx < items.length - 1) focusEl(items[idx + 1]);
+    var items = focusables(row), idx = items.indexOf(el), moved = false;
+    if (k === 'ArrowLeft' && idx > 0) { focusEl(items[idx - 1]); moved = true; }
+    else if (k === 'ArrowRight' && idx < items.length - 1) { focusEl(items[idx + 1]); moved = true; }
     else if (k === 'ArrowUp' || k === 'ArrowDown') {
       var tr = rows[ri + (k === 'ArrowUp' ? -1 : 1)];
       if (tr) {
@@ -409,10 +419,12 @@
           var d = Math.abs(cx(cand[j]) - x);
           if (d < bd) { bd = d; best = cand[j]; }
         }
-        if (best) focusEl(best);
+        if (best) { focusEl(best); moved = true; }
       }
     }
-    e.preventDefault();
+    // Only take the key away from the browser when it actually moved the highlight,
+    // so the browser can still scroll or reach its own toolbar at the page's edges.
+    if (moved) e.preventDefault();
   });
 
   // ---------- start ----------
