@@ -99,6 +99,7 @@
   var LEAD = 0.02;
   var st = { a: null, b: null, loop: true, speed: 1, stepIdx: 2, delMode: false, vid: null };
   var player = null, apiReady = false, pending = null, results = [];
+  var PAGE_SIZE = 24, lastQuery = '', nextToken = null;
   var lib = [];
 
   // ---------- helpers ----------
@@ -171,6 +172,16 @@
   function renderResults() {
     $('resultsBox').className = results.length ? '' : 'hidden';
     cardGrid($('results'), results, function (it) { openVideo(it.id, it.title); });
+    if (results.length && nextToken) {
+      var r = document.createElement('div');
+      r.className = 'row navrow';
+      var b = document.createElement('button');
+      b.id = 'more';
+      b.textContent = 'More results';
+      b.onclick = moreResults;
+      r.appendChild(b);
+      $('results').appendChild(r);
+    }
   }
   function renderLoops() {
     var box = $('loops'); box.innerHTML = '';
@@ -373,18 +384,48 @@
     if (id) { openVideo(id, id); return; }
     if (!API_KEY) { msg('Search is off: add an API key at the top of the page file. You can still paste a video link.'); return; }
     msg('Searching…');
-    var url = 'https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=12&q=' +
-      encodeURIComponent(q) + '&key=' + encodeURIComponent(API_KEY);
-    fetch(url).then(function (r) { return r.json(); }).then(function (d) {
+    lastQuery = q; nextToken = null;
+    fetch(searchUrl(q, null)).then(function (r) { return r.json(); }).then(function (d) {
       if (d.error) { msg('Search error: ' + d.error.message); return; }
-      results = (d.items || []).map(function (it) {
-        return { id: it.id.videoId, title: decode(it.snippet.title) };
-      });
+      results = [];
+      addResults(d);
       msg(results.length ? '' : 'No results.');
       if (results.length) setKb(false);
       renderResults();
       var first = document.querySelector('#results button');
       if (first) first.focus();
+    }).catch(function () { msg("Couldn't reach YouTube search. Check the connection."); });
+  }
+  // Each search (and each "More results") fetches PAGE_SIZE videos.
+  function searchUrl(q, token) {
+    return 'https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=' + PAGE_SIZE +
+      '&q=' + encodeURIComponent(q) + (token ? '&pageToken=' + encodeURIComponent(token) : '') +
+      '&key=' + encodeURIComponent(API_KEY);
+  }
+  function addResults(d) {
+    var have = {};
+    for (var i = 0; i < results.length; i++) have[results[i].id] = true;
+    (d.items || []).forEach(function (it) {
+      var id = it.id && it.id.videoId;
+      if (!id || have[id]) return;
+      have[id] = true;
+      results.push({ id: id, title: decode(it.snippet.title) });
+    });
+    nextToken = d.nextPageToken || null;
+  }
+  function moreResults() {
+    if (!nextToken || !lastQuery) return;
+    var before = results.length;
+    msg('Loading more…');
+    fetch(searchUrl(lastQuery, nextToken)).then(function (r) { return r.json(); }).then(function (d) {
+      if (d.error) { msg('Search error: ' + d.error.message); return; }
+      addResults(d);
+      msg('');
+      renderResults();
+      // Put the highlight on the first new video (or back on the button if nothing new came).
+      var cards = document.querySelectorAll('#results .card');
+      var target = cards[before] || $('more') || cards[cards.length - 1];
+      if (target) { target.focus(); try { target.scrollIntoView({ block: 'nearest' }); } catch (e) {} }
     }).catch(function () { msg("Couldn't reach YouTube search. Check the connection."); });
   }
 
