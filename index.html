@@ -391,7 +391,14 @@
     saveLib(); renderLoops(); say('Loop saved.');
   }
 
+  // When the TV switches away from this page (Home, another app), stop the video so nothing
+  // keeps running in the background and slowing the TV down.
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { try { if (player) player.pauseVideo(); } catch (e) {} }
+  });
+
   setInterval(function () {
+    if (document.hidden) return;
     if (!player || !player.getPlayerState || st.view !== 'play') return;
     var t, ps;
     try { t = player.getCurrentTime(); ps = player.getPlayerState(); } catch (e) { return; }
