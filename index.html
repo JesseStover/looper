@@ -53,6 +53,7 @@
     <div id="recentBox"><h2>Recent</h2><div id="recent"></div>
       <div class="row navrow"><button id="rmMode" style="flex:0 0 36vw">Remove videos: off</button></div>
     </div>
+    <div class="row navrow" style="margin-top:3vh"><button id="signin" style="flex:0 0 36vw">Sign in to Google (for no ads)</button></div>
   </div>
 
   <div id="play" class="hidden">
@@ -498,6 +499,12 @@
   $('kbToggle').onclick = function () { setKb(!kbIsOpen(), true); };
   $('rmMode').onclick = function () { rmMode = !rmMode; renderRecent(); $('rmMode').focus(); };
   $('full').onclick = function () { setBig(!big); };
+  // Opens Google's own sign-in page in this browser. Nothing is typed into or read by this page:
+  // the sign-in happens entirely on Google's site, and it then hands over to YouTube.
+  $('signin').onclick = function () {
+    location.href = 'https://accounts.google.com/ServiceLogin?service=youtube&uilel=3&hl=en&continue=' +
+      encodeURIComponent('https://www.youtube.com/signin?action_handle_signin=true&app=desktop&hl=en&next=%2F');
+  };
   $('q').addEventListener('keydown', function (e) { if (e.key === 'Enter') doSearch(); });
   $('back').onclick = goHome;
   $('playpause').onclick = function () {
