@@ -25,6 +25,10 @@
   #stage { position:relative; width:min(100%, 94vh); margin:0 auto 1.4vh; background:#000; border-radius:1.2vh; overflow:hidden; }
   #stage::before { content:''; display:block; padding-top:56.25%; }
   #stage > * { position:absolute; top:0; left:0; width:100%; height:100%; }
+  /* Full screen: the video covers the whole page. */
+  #stage.big { position:fixed; top:0; left:0; width:100vw; height:100vh; margin:0; border-radius:0; z-index:50; }
+  #stage.big::before { display:none; }
+  #stage > #bigHint { top:auto; bottom:4vh; left:50%; width:auto; height:auto; transform:translateX(-50%); padding:1.2vh 2vw; border-radius:1.2vh; background:rgba(0,0,0,.75); font-size:2.6vh; white-space:nowrap; pointer-events:none; }
   .readout { flex:1.4; display:flex; flex-direction:column; align-items:center; justify-content:center; background:var(--panel); border-radius:1.2vh; padding:.6vh .8vw; font-variant-numeric:tabular-nums; min-width:0; }
   .readout b { font-size:3.4vh; white-space:nowrap; }
   .readout small { opacity:.6; font-size:2vh; }
@@ -46,7 +50,9 @@
     <div id="msg"></div>
     <div id="kb" class="hidden"></div>
     <div id="resultsBox" class="hidden"><h2>Results</h2><div id="results"></div></div>
-    <div id="recentBox"><h2>Recent</h2><div id="recent"></div></div>
+    <div id="recentBox"><h2>Recent</h2><div id="recent"></div>
+      <div class="row navrow"><button id="rmMode" style="flex:0 0 36vw">Remove videos: off</button></div>
+    </div>
   </div>
 
   <div id="play" class="hidden">
@@ -56,8 +62,9 @@
       <button id="back5">&#9194; 5s</button>
       <button id="fwd5">5s &#9193;</button>
       <button id="loop" class="on">Loop: on</button>
+      <button id="full">Full screen</button>
     </div>
-    <div id="stage"><div id="yt"></div></div>
+    <div id="stage"><div id="yt"></div><div id="bigHint" class="hidden">Back = exit full screen &nbsp;&middot;&nbsp; OK = play / pause &nbsp;&middot;&nbsp; &#9664; &#9654; = 5 seconds</div></div>
     <div class="row">
       <button id="aMinus">A &minus;</button>
       <button id="setA">Set A</button>
@@ -100,6 +107,7 @@
   var st = { a: null, b: null, loop: true, speed: 1, stepIdx: 2, delMode: false, vid: null };
   var player = null, apiReady = false, pending = null, results = [];
   var PAGE_SIZE = 24, lastQuery = '', nextToken = null;
+  var rmMode = false, big = false, hintTimer = null;
   var lib = [];
 
   // ---------- helpers ----------
@@ -167,7 +175,29 @@
   }
   function renderRecent() {
     $('recentBox').className = lib.length ? '' : 'hidden';
-    cardGrid($('recent'), lib.slice(0, 12), function (it) { openVideo(it.id, it.title); });
+    if (!lib.length) rmMode = false;
+    cardGrid($('recent'), lib.slice(0, 12), function (it) {
+      if (rmMode) removeRecent(it.id); else openVideo(it.id, it.title);
+    });
+    $('rmMode').textContent = rmMode ? 'Remove videos: ON (pick one to remove)' : 'Remove videos: off';
+    $('rmMode').className = rmMode ? 'del' : '';
+    if (rmMode) {
+      var cards = document.querySelectorAll('#recent .card');
+      for (var i = 0; i < cards.length; i++) cards[i].className = 'card del';
+    }
+  }
+  // Takes a video off the Recent list. Its saved loops live with it, so they go too.
+  function removeRecent(id) {
+    var e = entry(id);
+    if (!e) return;
+    var at = lib.indexOf(e), n = (e.loops || []).length;
+    lib.splice(at, 1);
+    saveLib();
+    renderRecent();
+    msg('Removed "' + e.title + '"' + (n ? ' and its ' + n + ' saved loop' + (n > 1 ? 's' : '') + '.' : '.'));
+    var cards = document.querySelectorAll('#recent .card');
+    if (cards.length) cards[Math.min(at, cards.length - 1)].focus();
+    else { setKb(true, true); }
   }
   function renderResults() {
     $('resultsBox').className = results.length ? '' : 'hidden';
@@ -221,7 +251,41 @@
     $('play').className = view === 'play' ? '' : 'hidden';
     st.view = view;
   }
+  // ---------- full screen ----------
+  function fsElement() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
+  function setBig(on) {
+    big = on;
+    var s = $('stage');
+    s.className = on ? 'big' : '';
+    clearTimeout(hintTimer);
+    $('bigHint').className = on ? '' : 'hidden';
+    if (on) {
+      hintTimer = setTimeout(function () { $('bigHint').className = 'hidden'; }, 5000);
+      // Also ask the browser for real full screen (hides its address bar). If it says no,
+      // the video still covers the whole page.
+      try {
+        var req = s.requestFullscreen || s.webkitRequestFullscreen;
+        if (req) { var p = req.call(s); if (p && p.catch) p.catch(function () {}); }
+      } catch (e) {}
+    } else {
+      try {
+        if (fsElement()) {
+          var ex = document.exitFullscreen || document.webkitExitFullscreen;
+          if (ex) { var p2 = ex.call(document); if (p2 && p2.catch) p2.catch(function () {}); }
+        }
+      } catch (e) {}
+      $('full').focus();
+    }
+  }
+  // If the browser leaves full screen on its own (for example on Back), follow it.
+  function onFsChange() { if (big && !fsElement() && fsWasOn) setBig(false); fsWasOn = !!fsElement(); }
+  var fsWasOn = false;
+  document.addEventListener('fullscreenchange', onFsChange);
+  document.addEventListener('webkitfullscreenchange', onFsChange);
+
   function goHome() {
+    if (big) setBig(false);
+    rmMode = false;
     try { if (player) player.pauseVideo(); } catch (e) {}
     show('home'); renderRecent();
     var first = document.querySelector('#recent button, #results button');
@@ -432,6 +496,8 @@
   // ---------- wiring ----------
   $('go').onclick = doSearch;
   $('kbToggle').onclick = function () { setKb(!kbIsOpen(), true); };
+  $('rmMode').onclick = function () { rmMode = !rmMode; renderRecent(); $('rmMode').focus(); };
+  $('full').onclick = function () { setBig(!big); };
   $('q').addEventListener('keydown', function (e) { if (e.key === 'Enter') doSearch(); });
   $('back').onclick = goHome;
   $('playpause').onclick = function () {
@@ -479,6 +545,17 @@
     var k = e.key, c = e.keyCode, el = document.activeElement;
     var inInput = el && el.tagName === 'INPUT';
     $('dbg').textContent = 'key ' + c;   // faint readout of the last button, for troubleshooting
+    // In full screen the remote drives the video directly.
+    if (big) {
+      e.preventDefault();
+      if (c === 461 || k === 'Escape' || k === 'Backspace') setBig(false);
+      else if (c === 13 || k === 'Enter') {
+        try { player.getPlayerState() === 1 ? player.pauseVideo() : player.playVideo(); } catch (e3) {}
+      }
+      else if (c === 37 || k === 'ArrowLeft') { if (player) player.seekTo(Math.max(0, now() - 5), true); }
+      else if (c === 39 || k === 'ArrowRight') { if (player) player.seekTo(now() + 5, true); }
+      return;
+    }
     if (st.view === 'play' && (c === 461 || k === 'Escape' || (k === 'Backspace' && !inInput))) {
       e.preventDefault(); goHome(); return;
     }
